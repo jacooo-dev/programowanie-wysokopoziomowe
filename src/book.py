@@ -45,6 +45,11 @@ class Book:
     def available_quantity(self) -> int:
         return self._available_quantity
 
+    @property
+    def rented_count(self) -> int:
+        """Number of copies currently rented out."""
+        return self._total_quantity - self._available_quantity
+
     def is_available(self) -> bool:
         """Return True if at least one copy is available to rent."""
         return self._available_quantity > 0
