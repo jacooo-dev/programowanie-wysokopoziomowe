@@ -60,13 +60,68 @@ def show_catalog(library: Library) -> None:
     :param library: The Library instance.
     :return: None
     """
-    print("\n--- Katalog ksiazek ---")
+    _print_books(library.books, "Katalog ksiazek")
+
+
+def _print_books(books, header: str) -> None:
+    print(f"\n--- {header} ---")
+    if not books:
+        print("(brak pozycji)\n")
+        return
     print(f"{'Lp.':<5}{'Tytul':<25}{'Autor':<25}{'Dostepne'}")
     print("-" * 60)
-
-    for i, b in enumerate(library.books, start=1):
+    for i, b in enumerate(books, start=1):
         print(f"{i:<5}{b.title:<25}{b.author:<25}{b.available_quantity}")
+    print()
 
+
+def search_catalog(library: Library) -> None:
+    """Filter the catalog by phrase and/or availability (filter + lambda)."""
+    phrase = input("Fraza (tytul lub autor, puste = wszystkie): ").strip()
+    only_av = input("Tylko dostepne? (t/n): ").strip().lower() == "t"
+    results = library.search_books(phrase=phrase, only_available=only_av)
+    _print_books(results, "Wyniki wyszukiwania")
+
+
+def sort_catalog(library: Library) -> None:
+    """Sort the catalog by chosen key (sorted + key=lambda)."""
+    print("Sortuj wg: 1) tytul  2) autor  3) liczba dostepnych")
+    choice = input("Wybierz (1-3): ").strip()
+    key_map = {"1": "title", "2": "author", "3": "available"}
+    if choice not in key_map:
+        print("Nieprawidlowa opcja.\n")
+        return
+    _print_books(library.sort_books(key_map[choice]), f"Katalog (sort: {key_map[choice]})")
+
+
+def reserve_book(library: Library, reader: Reader) -> None:
+    """Reserve a currently unavailable book for the reader."""
+    title = input("Podaj tytul do zarezerwowania: ")
+    try:
+        book = library.reserve_book(reader, title)
+        print(f'Zarezerwowano: "{book.title}".')
+    except (LookupError, ValueError) as e:
+        print(f"Blad: {e}")
+
+
+def show_statistics(library: Library) -> None:
+    """Librarian statistics computed with map/filter/comprehensions."""
+    print("\n--- Statystyki ---")
+    popular = library.most_popular_book()
+    if popular is None or popular.rented_count == 0:
+        print("Najpopularniejsza ksiazka: (brak wypozyczen)")
+    else:
+        print(
+            f"Najpopularniejsza ksiazka: \"{popular.title}\" "
+            f"(wypozyczonych: {popular.rented_count})"
+        )
+
+    print(f"Aktywne wypozyczenia ogolem: {library.total_active_rentals()}")
+
+    ranking = library.readers_by_rentals()
+    print("Czytelnicy wg liczby wypozyczen:")
+    lines = [f"  {i}. {r.login} - {n}" for i, (r, n) in enumerate(ranking, start=1)]
+    print("\n".join(lines) if lines else "  (brak czytelnikow)")
     print()
 
 
@@ -173,8 +228,12 @@ def handle_extension_requests(library: Library) -> None:
         return
 
     print("\n--- Oczekujace prosby o przedluzenie ---")
-    for i, request in enumerate(library.extension_queue, start=1):
-        print(f"  {i}. {request.reader.login} -> {request.book.title}")
+    lines = [
+        f"  {i}. {req.reader.login} -> {req.book.title}"
+        f"{' [REZERWACJA]' if library.has_reservation(req.book) else ''}"
+        for i, req in enumerate(library.extension_queue, start=1)
+    ]
+    print("\n".join(lines))
 
     raw = input("Wybierz numer prosby (puste aby anulowac): ").strip()
     if not raw:
@@ -211,20 +270,26 @@ def reader_menu(library: Library, reader: Reader) -> None:
     while True:
         print("=== MENU CZYTELNIKA ===")
         print("1. Przegladaj katalog")
-        print("2. Wypozycz ksiazke")
-        print("3. Zwroc ksiazke")
-        print("4. Moje wypozyczenia")
-        print("5. Prosba o przedluzenie")
-        print("6. Wyloguj")
-        choice = input("Wybierz opcje (1-6): ")
+        print("2. Wyszukaj/filtruj katalog")
+        print("3. Sortuj katalog")
+        print("4. Wypozycz ksiazke")
+        print("5. Zarezerwuj ksiazke")
+        print("6. Zwroc ksiazke")
+        print("7. Moje wypozyczenia")
+        print("8. Prosba o przedluzenie")
+        print("9. Wyloguj")
+        choice = input("Wybierz opcje (1-9): ")
 
         match choice:
             case "1": show_catalog(library)
-            case "2": rent_book(library, reader)
-            case "3": return_book(library, reader)
-            case "4": my_rents(reader)
-            case "5": request_extension(library, reader)
-            case "6":
+            case "2": search_catalog(library)
+            case "3": sort_catalog(library)
+            case "4": rent_book(library, reader)
+            case "5": reserve_book(library, reader)
+            case "6": return_book(library, reader)
+            case "7": my_rents(reader)
+            case "8": request_extension(library, reader)
+            case "9":
                 print(f"Wylogowano uzytkownika: {reader.login}. Do zobaczenia!\n")
                 return
             case _: print("Nieprawidlowa opcja. Sprobuj ponownie.\n")
@@ -241,16 +306,22 @@ def librarian_menu(library: Library, librarian: Librarian) -> None:
     while True:
         print("=== MENU BIBLIOTEKARZA ===")
         print("1. Przegladaj katalog")
-        print("2. Lista wszystkich wypozyczen")
-        print("3. Obsluga prosb o przedluzenie")
-        print("4. Wyloguj")
-        choice = input("Wybierz opcje (1-4): ")
+        print("2. Wyszukaj/filtruj katalog")
+        print("3. Sortuj katalog")
+        print("4. Lista wszystkich wypozyczen")
+        print("5. Obsluga prosb o przedluzenie")
+        print("6. Statystyki")
+        print("7. Wyloguj")
+        choice = input("Wybierz opcje (1-7): ")
 
         match choice:
             case "1": show_catalog(library)
-            case "2": show_all_rentals(library)
-            case "3": handle_extension_requests(library)
-            case "4":
+            case "2": search_catalog(library)
+            case "3": sort_catalog(library)
+            case "4": show_all_rentals(library)
+            case "5": handle_extension_requests(library)
+            case "6": show_statistics(library)
+            case "7":
                 print(f"Wylogowano uzytkownika: {librarian.login}. Do zobaczenia!\n")
                 return
             case _: print("Nieprawidlowa opcja. Sprobuj ponownie.\n")

@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from typing import Callable
 
 from src.book import Book
 from src.user import Librarian, Reader, User
@@ -31,6 +32,7 @@ class Library:
         self._books = books
         self._users = users
         self._extension_queue: list[ExtensionRequest] = []
+        self._reservations: dict[Book, list[Reader]] = {}
 
     @property
     def books(self) -> list[Book]:
@@ -43,6 +45,10 @@ class Library:
     @property
     def extension_queue(self) -> list[ExtensionRequest]:
         return self._extension_queue
+
+    @property
+    def reservations(self) -> dict[Book, list[Reader]]:
+        return self._reservations
 
     def authenticate(self, login: str, password: str) -> User | None:
         """
@@ -172,3 +178,84 @@ class Library:
         request = self._pop_request(index)
         request.reader.remove_extension_request(request.book)
         return request
+
+    def filter_catalog(self, predicate: Callable[[Book], bool]) -> list[Book]:
+        """
+        Higher-order function: return all books matching the given predicate.
+
+        :param predicate: A function Book -> bool used to filter the catalog.
+        :return: List of matching Book instances.
+        """
+        return list(filter(predicate, self._books))
+
+    def search_books(self, phrase: str = "", only_available: bool = False) -> list[Book]:
+        """
+        Search the catalog by a phrase contained in title or author and
+        optionally restrict the result to currently available books.
+        Implemented with filter + lambda.
+        """
+        needle = phrase.lower().strip()
+        phrase_match = lambda b: needle in b.title.lower() or needle in b.author.lower()
+        result = self.filter_catalog(phrase_match)
+        if only_available:
+            result = list(filter(lambda b: b.is_available(), result))
+        return result
+
+    def sort_books(self, key: str) -> list[Book]:
+        """
+        Return the catalog sorted by the chosen key using sorted + lambda.
+
+        :param key: One of "title", "author", "available".
+        """
+        key_funcs = {
+            "title": lambda b: b.title.lower(),
+            "author": lambda b: b.author.lower(),
+            "available": lambda b: -b.available_quantity,
+        }
+        if key not in key_funcs:
+            raise ValueError(f"Unknown sort key: {key}")
+        return sorted(self._books, key=key_funcs[key])
+
+    def reserve_book(self, reader: Reader, title: str) -> Book:
+        """
+        Reserve a currently unavailable book for the reader.
+
+        :raises LookupError: book not found.
+        :raises ValueError: book is available, reader already reserved it,
+            or reader already rents it.
+        """
+        book = self.find_book(title)
+        if book is None:
+            raise LookupError(f'Book "{title}" not found')
+        if book.is_available():
+            raise ValueError(f'"{book.title}" is currently available - rent it instead')
+        if book in reader.rented_books:
+            raise ValueError(f'You already rent "{book.title}"')
+
+        queue = self._reservations.setdefault(book, [])
+        if reader in queue:
+            raise ValueError(f'You already reserved "{book.title}"')
+        queue.append(reader)
+        return book
+
+    def has_reservation(self, book: Book) -> bool:
+        """Return True if there is at least one active reservation for the book."""
+        return bool(self._reservations.get(book))
+
+    def _readers(self) -> list[Reader]:
+        return [u for u in self._users if isinstance(u, Reader)]
+
+    def most_popular_book(self) -> Book | None:
+        """Book with the highest number of currently rented copies."""
+        if not self._books:
+            return None
+        return max(self._books, key=lambda b: b.rented_count)
+
+    def total_active_rentals(self) -> int:
+        """Total number of active rentals across all readers (comprehension + sum)."""
+        return sum(len(r.rented_books) for r in self._readers())
+
+    def readers_by_rentals(self) -> list[tuple[Reader, int]]:
+        """Readers paired with their rental count, sorted descending by count."""
+        pairs = [(r, len(r.rented_books)) for r in self._readers()]
+        return sorted(pairs, key=lambda pair: -pair[1])
